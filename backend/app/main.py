@@ -4,11 +4,12 @@ from sqlalchemy.orm import Session
 from .config import settings
 from .database import Base, engine, get_db
 from . import models, schemas
+from .auth import get_current_user
 from .workflow import approve_stage, reject_stage, approved_list
 
 Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="Estúdio 8-Bit API", version="0.1.0")
+app = FastAPI(title="Estúdio 8-Bit API", version="0.2.0")
 origins = [item.strip() for item in settings.cors_origins.split(",") if item.strip()]
 app.add_middleware(
     CORSMiddleware,
@@ -36,13 +37,19 @@ def health():
     return {"status": "ok", "app": "estudio-8bit-api"}
 
 @app.get("/api/projects")
-def list_projects(db: Session = Depends(get_db)):
-    projects = db.query(models.Project).order_by(models.Project.created_at.desc()).all()
+def list_projects(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    projects = (
+        db.query(models.Project)
+        .filter(models.Project.owner_id == user["id"])
+        .order_by(models.Project.created_at.desc())
+        .all()
+    )
     return [serialize(project) for project in projects]
 
 @app.post("/api/projects", response_model=schemas.ProjectOut, status_code=201)
-def create_project(payload: schemas.ProjectCreate, db: Session = Depends(get_db)):
+def create_project(payload: schemas.ProjectCreate, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     project = models.Project(
+        owner_id=user["id"],
         title=f"Vídeo: {payload.topic[:48]}",
         topic=payload.topic,
         duration_seconds=payload.duration_seconds,
@@ -54,8 +61,12 @@ def create_project(payload: schemas.ProjectCreate, db: Session = Depends(get_db)
     return serialize(project)
 
 @app.post("/api/projects/{project_id}/approve")
-def approve_project_stage(project_id: int, payload: schemas.ApprovalIn, db: Session = Depends(get_db)):
-    project = db.get(models.Project, project_id)
+def approve_project_stage(project_id: str, payload: schemas.ApprovalIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    project = (
+        db.query(models.Project)
+        .filter(models.Project.id == project_id, models.Project.owner_id == user["id"])
+        .first()
+    )
     if not project:
         raise HTTPException(status_code=404, detail="Projeto não encontrado.")
     if not payload.approved:
@@ -72,8 +83,12 @@ def approve_project_stage(project_id: int, payload: schemas.ApprovalIn, db: Sess
     return serialize(project)
 
 @app.post("/api/projects/{project_id}/retry")
-def retry_project(project_id: int, db: Session = Depends(get_db)):
-    project = db.get(models.Project, project_id)
+def retry_project(project_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    project = (
+        db.query(models.Project)
+        .filter(models.Project.id == project_id, models.Project.owner_id == user["id"])
+        .first()
+    )
     if not project:
         raise HTTPException(status_code=404, detail="Projeto não encontrado.")
     project.status = "in_progress"
