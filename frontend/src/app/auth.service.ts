@@ -32,6 +32,15 @@ export class AuthService {
     return data;
   }
 
+  async resendSignupConfirmation(email: string) {
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email,
+      options: { emailRedirectTo: window.location.origin }
+    });
+    if (error) throw error;
+  }
+
   async signIn(email: string, password: string) {
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) throw error;
