@@ -1,0 +1,11 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+class Settings(BaseSettings):
+    database_url: str = "sqlite:///./estudio8bit.db"
+    cors_origins: str = "http://localhost:4200"
+    ai_provider: str = "mock"
+    ai_api_key: str = ""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+settings = Settings()
