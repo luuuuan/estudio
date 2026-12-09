@@ -25,7 +25,7 @@ export class ProjectService {
     return data as Project;
   }
 
-  async approve(id: string, approved: boolean): Promise<Project> {
+  async approve(id: number, approved: boolean): Promise<Project> {
     const current = await this.getOne(id);
     const stages = ['script', 'images', 'video_voice', 'final_review', 'completed'];
     const index = stages.indexOf(current.current_stage);
@@ -45,7 +45,7 @@ export class ProjectService {
     return data as Project;
   }
 
-  private async getOne(id: string): Promise<Project> {
+  private async getOne(id: number): Promise<Project> {
     const { data, error } = await supabase.from('projects').select('*').eq('id', id).single();
     if (error) throw error;
     return data as Project;
