@@ -28,6 +28,6 @@ def get_current_user(credentials: HTTPAuthorizationCredentials | None = Depends(
         if not payload.get("sub"):
             raise InvalidTokenError("Token sem identificador de usuário.")
         return {"id": payload["sub"], "email": payload.get("email")}
-    except (InvalidTokenError, jwt.PyJWTError, Exception) as exc:
+    except Exception as exc:
         # Falhas de chave/rede também devem negar acesso, nunca liberar a rota.
         raise HTTPException(status_code=401, detail="Token inválido ou expirado.") from exc
