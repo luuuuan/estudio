@@ -13,36 +13,24 @@
             "outputPath": "dist/estudio-8bit",
             "index": "src/index.html",
             "browser": "src/main.ts",
-            "polyfills": [
-              "zone.js"
-            ],
+            "polyfills": ["zone.js"],
             "tsConfig": "tsconfig.app.json",
-            "assets": [],
-            "styles": [
-              "src/styles.css"
-            ]
+            "assets": ["public"],
+            "styles": ["src/styles.css"]
           },
           "configurations": {
-            "production": {
-              "optimization": true,
-              "outputHashing": "all"
-            }
+            "production": { "optimization": true, "outputHashing": "all" }
           }
         },
         "serve": {
           "builder": "@angular-devkit/build-angular:dev-server",
           "configurations": {
-            "production": {
-              "buildTarget": "estudio-8bit:build:production"
-            },
-            "development": {
-              "buildTarget": "estudio-8bit:build"
-            }
+            "production": { "buildTarget": "estudio-8bit:build:production" },
+            "development": { "buildTarget": "estudio-8bit:build" }
           },
           "defaultConfiguration": "development"
         }
       }
     }
-  },
-  "defaultProject": "estudio-8bit"
+  }
 }
