@@ -23,6 +23,7 @@ import { AuthService } from './auth.service';
       <p class="error" *ngIf="error">{{error}}</p><p class="success" *ngIf="notice">{{notice}}</p>
       <div class="auth-links" *ngIf="authMode === 'login'"><button class="link-button" (click)="authMode='signup'; clearMessages()">Criar uma conta</button><button class="link-button" (click)="authMode='reset'; clearMessages()">Esqueci minha senha</button></div>
       <div class="auth-links" *ngIf="authMode !== 'login'"><button class="link-button" (click)="authMode='login'; clearMessages()">Voltar para entrar</button></div>
+      <div class="auth-links" *ngIf="authMode === 'signup'"><button class="link-button" (click)="resendConfirmation()" [disabled]="authLoading">Não recebeu o e-mail? Reenviar confirmação</button></div>
       <small class="hint">Se a confirmação de e-mail estiver ativa, confirme seu cadastro antes de entrar.</small>
     </div>
   </section>
@@ -101,6 +102,24 @@ export class AppComponent implements OnInit {
     } catch (e: any) { this.error = e.message || 'Não foi possível concluir a autenticação.'; }
     finally { this.authLoading = false; }
   }
+  async resendConfirmation() {
+    this.error = ''; this.notice = '';
+    const email = this.email.trim();
+    if (!email) {
+      this.error = 'Informe seu e-mail para reenviarmos a confirmação.';
+      return;
+    }
+    this.authLoading = true;
+    try {
+      await this.auth.resendSignupConfirmation(email);
+      this.notice = 'Se existir um cadastro pendente para esse e-mail, uma nova mensagem de confirmação será enviada. Verifique também o spam.';
+    } catch (e: any) {
+      this.error = e.message || 'Não foi possível solicitar o reenvio. Aguarde um pouco e tente novamente.';
+    } finally {
+      this.authLoading = false;
+    }
+  }
+
   async logout() { await this.auth.signOut(); this.projects = []; this.password = ''; this.authMode = 'login'; }
   clearMessages() { this.error = ''; this.notice = ''; }
   async create() {
