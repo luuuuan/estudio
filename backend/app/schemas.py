@@ -22,7 +22,7 @@ class ProjectCreate(BaseModel):
 
 class ProjectOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-    id: int
+    id: str
     title: str
     topic: str
     duration_seconds: int
