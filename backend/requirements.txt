@@ -4,3 +4,4 @@ sqlalchemy==2.0.38
 pydantic-settings==2.7.1
 python-dotenv==1.0.1
 psycopg[binary]==3.2.13
+PyJWT[crypto]==2.10.1
