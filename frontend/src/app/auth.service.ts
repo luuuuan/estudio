@@ -49,7 +49,8 @@ export class AuthService {
   async updatePassword(password: string) {
     const { data, error } = await supabase.auth.updateUser({ password });
     if (error) throw error;
-    this.sessionState.set(data.session);
+    const { data: sessionData } = await supabase.auth.getSession();
+    this.sessionState.set(sessionData.session);
     this.recoveryState.set(false);
   }
 
