@@ -1,12 +1,15 @@
 from datetime import datetime, timezone
+import uuid
 from sqlalchemy import String, Integer, DateTime, Text
 from sqlalchemy.orm import Mapped, mapped_column
 from .database import Base
 
 class Project(Base):
-    __tablename__ = "projects"
+    # Tabela própria da API para não conflitar com public.projects do Supabase.
+    __tablename__ = "api_projects"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    owner_id: Mapped[str] = mapped_column(String(36), index=True, nullable=False)
     title: Mapped[str] = mapped_column(String(160), default="Novo vídeo")
     topic: Mapped[str] = mapped_column(String(500))
     duration_seconds: Mapped[int] = mapped_column(Integer)
