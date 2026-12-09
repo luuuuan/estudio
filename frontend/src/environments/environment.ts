@@ -1,1 +1,3 @@
-export const environment = { apiUrl: 'http://localhost:8000/api' };
+export const environment = {
+  apiUrl: 'https://estudio-8bit-api.onrender.com/api'
+};
