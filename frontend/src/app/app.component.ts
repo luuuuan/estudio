@@ -2,7 +2,7 @@ import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ProjectService } from './project.service';
-import { Project } from './project.model';
+import { Project, ProjectScript } from './project.model';
 import { AuthService } from './auth.service';
 
 @Component({
@@ -54,11 +54,31 @@ import { AuthService } from './auth.service';
           <div class="thumb"><span class="pixel">8-BIT</span><span class="ratio">{{p.aspect_ratio}}</span><div class="orb">✦</div></div>
           <div class="project-info"><div class="project-status">{{p.status === 'needs_revision' ? 'Ajustes solicitados · ' : ''}}{{stageName(p.current_stage)}}</div><h3>{{p.topic}}</h3><p>{{p.duration_seconds}}s · {{p.aspect_ratio}} · {{p.status === 'ready_for_export' ? 'Pronto para exportação' : 'Em produção'}}</p>
             <div class="progress"><i [style.width.%]="progress(p)"></i></div>
-            <div class="actions" *ngIf="p.current_stage !== 'completed'"><button class="approve" (click)="approve(p, true)">Aprovar etapa →</button><button class="reject" (click)="approve(p, false)">Solicitar ajuste</button></div>
+            <div class="actions" *ngIf="p.current_stage === 'script'"><button class="approve" (click)="generateScript(p)" [disabled]="scriptLoadingId === p.id">{{scriptLoadingId === p.id ? 'PESQUISANDO...' : '✦ Gerar roteiro'}}</button><button class="reject" (click)="openScript(p)">Ver roteiro</button></div>
+            <div class="actions" *ngIf="p.current_stage !== 'script' && p.current_stage !== 'completed'"><button class="approve" (click)="approve(p, true)">Aprovar etapa →</button><button class="reject" (click)="approve(p, false)">Solicitar ajuste</button></div>
             <div class="done" *ngIf="p.current_stage === 'completed'">✓ Etapas aprovadas — montagem será habilitada na próxima versão.</div>
           </div>
         </article>
       </div>
+      <section class="script-review" *ngIf="selectedScript && selectedProject">
+        <div class="section-head"><div><div class="eyebrow">ETAPA 1 / PESQUISA E ROTEIRO</div><h2>{{selectedScript.title}}</h2></div><button class="reject" (click)="closeScript()">Fechar</button></div>
+        <p>{{selectedScript.summary}}</p>
+        <p class="hint" *ngIf="selectedScript.revision_note">Ajustes solicitados: {{selectedScript.revision_note}}</p>
+        <article class="script-scene" *ngFor="let scene of selectedScript.scenes">
+          <h3>Cena {{scene.number}} · {{scene.duration_seconds}}s</h3>
+          <p><b>Narração:</b> {{scene.narration}}</p>
+          <p><b>Visual 8-bit:</b> {{scene.visual_description}}</p>
+          <p *ngIf="scene.on_screen_text"><b>Texto na tela:</b> {{scene.on_screen_text}}</p>
+        </article>
+        <h3>Fontes consultadas</h3>
+        <article class="script-source" *ngFor="let source of selectedScript.sources">
+          <a [href]="source.url" target="_blank" rel="noopener">{{source.title}}</a>
+          <p>{{source.excerpt}}</p>
+        </article>
+        <label>OBSERVAÇÕES PARA AJUSTES</label>
+        <textarea [(ngModel)]="scriptNote" placeholder="Descreva o que precisa ser alterado no roteiro..."></textarea>
+        <div class="actions"><button class="approve" (click)="reviewScript(true)">Aprovar roteiro →</button><button class="reject" (click)="reviewScript(false)">Solicitar ajustes</button></div>
+      </section>
       <footer>ESTÚDIO 8-BIT <span>BUILD 0.1.0 · FEITO PARA CRIAR</span></footer>
     </section>
   </main>
@@ -67,7 +87,7 @@ import { AuthService } from './auth.service';
 export class AppComponent implements OnInit {
   private api = inject(ProjectService);
   auth = inject(AuthService);
-  projects: Project[] = [];
+  projects: Project[] = [];\n  selectedProject: Project | null = null;\n  selectedScript: ProjectScript | null = null;\n  scriptLoadingId = '';\n  scriptNote = '';
   topic = ''; duration = 30; ratio = '9:16'; loading = false; error = '';
   authMode: 'login' | 'signup' | 'reset' | 'update' = 'login';
   email = ''; password = ''; name = ''; authLoading = false; notice = '';
@@ -127,6 +147,45 @@ export class AppComponent implements OnInit {
     try { const p = await this.api.create({topic:this.topic.trim(), duration_seconds:Number(this.duration), aspect_ratio:this.ratio}); this.topic=''; this.projects=[p,...this.projects]; }
     catch (e: any) { this.error = e.message || 'Erro ao criar projeto.'; }
     finally { this.loading = false; }
+  }
+  async generateScript(p: Project) {
+    this.error = ''; this.scriptLoadingId = p.id;
+    try {
+      this.selectedScript = await this.api.generateScript(p.id);
+      this.selectedProject = p;
+      this.scriptNote = '';
+    } catch (e: any) {
+      this.error = e.message || 'Não foi possível gerar o roteiro.';
+    } finally {
+      this.scriptLoadingId = '';
+    }
+  }
+  async openScript(p: Project) {
+    this.error = '';
+    try {
+      this.selectedScript = await this.api.getScript(p.id);
+      this.selectedProject = p;
+      this.scriptNote = this.selectedScript.revision_note || '';
+    } catch (e: any) {
+      this.error = e.message || 'Ainda não existe roteiro para este projeto. Clique em Gerar roteiro.';
+    }
+  }
+  closeScript() { this.selectedScript = null; this.selectedProject = null; this.scriptNote = ''; }
+  async reviewScript(approved: boolean) {
+    if (!this.selectedProject) return;
+    const project = this.selectedProject;
+    try {
+      this.selectedScript = await this.api.reviewScript(project.id, approved, this.scriptNote.trim());
+      if (approved) {
+        const updated = await this.api.approve(project.id, true);
+        this.projects = this.projects.map(item => item.id === project.id ? updated : item);
+        this.closeScript();
+      } else {
+        this.projects = this.projects.map(item => item.id === project.id ? { ...item, status: 'needs_revision' } : item);
+      }
+    } catch (e: any) {
+      this.error = e.message || 'Não foi possível registrar a revisão do roteiro.';
+    }
   }
   async approve(p: Project, approved: boolean) {
     try { const updated = await this.api.approve(p.id, approved); this.projects=this.projects.map(x=>x.id===p.id?updated:x); }
