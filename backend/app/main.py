@@ -1,3 +1,4 @@
+import json
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
@@ -6,6 +7,7 @@ from .database import Base, engine, get_db
 from . import models, schemas
 from .auth import get_current_user
 from .workflow import approve_stage, reject_stage, approved_list
+from .script_service import generate_script
 
 Base.metadata.create_all(bind=engine)
 
@@ -69,6 +71,10 @@ def approve_project_stage(project_id: str, payload: schemas.ApprovalIn, user: di
     )
     if not project:
         raise HTTPException(status_code=404, detail="Projeto não encontrado.")
+    if payload.approved and project.current_stage == "script":
+        artifact = db.query(models.ProjectScript).filter(models.ProjectScript.project_id == project.id).first()
+        if not artifact or artifact.status != "approved":
+            raise HTTPException(status_code=409, detail="Gere e aprove o roteiro antes de avançar para as imagens.")
     if not payload.approved:
         reject_stage(project)
         db.commit()
@@ -95,3 +101,82 @@ def retry_project(project_id: str, user: dict = Depends(get_current_user), db: S
     db.commit()
     db.refresh(project)
     return serialize(project)
+
+
+def serialize_script(artifact):
+    return {
+        "title": artifact.title,
+        "summary": artifact.summary,
+        "scenes": json.loads(artifact.scenes_json or "[]"),
+        "sources": json.loads(artifact.sources_json or "[]"),
+        "status": artifact.status,
+        "revision_note": artifact.revision_note,
+        "provider": artifact.provider,
+        "model": artifact.model,
+        "updated_at": artifact.updated_at,
+    }
+
+
+def get_owned_project(project_id: str, user: dict, db: Session):
+    project = (
+        db.query(models.Project)
+        .filter(models.Project.id == project_id, models.Project.owner_id == user["id"])
+        .first()
+    )
+    if not project:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado.")
+    return project
+
+
+@app.get("/api/projects/{project_id}/script")
+def get_project_script(project_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    project = get_owned_project(project_id, user, db)
+    artifact = db.query(models.ProjectScript).filter(models.ProjectScript.project_id == project.id).first()
+    if not artifact:
+        raise HTTPException(status_code=404, detail="Este projeto ainda não possui um roteiro.")
+    return serialize_script(artifact)
+
+
+@app.post("/api/projects/{project_id}/script/generate")
+async def create_project_script(project_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    project = get_owned_project(project_id, user, db)
+    if project.current_stage != "script":
+        raise HTTPException(status_code=409, detail="A etapa de roteiro já foi concluída.")
+    try:
+        generated = await generate_script(project.topic, project.duration_seconds, project.aspect_ratio)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    except Exception:
+        raise HTTPException(status_code=502, detail="Falha ao pesquisar o tema ou gerar o roteiro. Tente novamente.")
+    artifact = db.query(models.ProjectScript).filter(models.ProjectScript.project_id == project.id).first()
+    if not artifact:
+        artifact = models.ProjectScript(project_id=project.id)
+        db.add(artifact)
+    artifact.title = generated["title"]
+    artifact.summary = generated["summary"]
+    artifact.scenes_json = json.dumps(generated["scenes"], ensure_ascii=False)
+    artifact.sources_json = json.dumps(generated["sources"], ensure_ascii=False)
+    artifact.status = "pending_review"
+    artifact.revision_note = ""
+    artifact.provider = generated["provider"]
+    artifact.model = generated["model"]
+    project.status = "in_progress"
+    db.commit()
+    db.refresh(artifact)
+    return serialize_script(artifact)
+
+
+@app.post("/api/projects/{project_id}/script/review")
+def review_project_script(project_id: str, payload: schemas.ScriptReviewIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    project = get_owned_project(project_id, user, db)
+    if project.current_stage != "script":
+        raise HTTPException(status_code=409, detail="O projeto não está mais na etapa de roteiro.")
+    artifact = db.query(models.ProjectScript).filter(models.ProjectScript.project_id == project.id).first()
+    if not artifact:
+        raise HTTPException(status_code=404, detail="Gere o roteiro antes de revisá-lo.")
+    artifact.status = "approved" if payload.approved else "revision_requested"
+    artifact.revision_note = "" if payload.approved else (payload.note or "Ajustes solicitados.")
+    project.status = "in_progress" if payload.approved else "needs_revision"
+    db.commit()
+    db.refresh(artifact)
+    return serialize_script(artifact)
