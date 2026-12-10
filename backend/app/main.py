@@ -1,11 +1,11 @@
 import json
 import logging
 from datetime import datetime, timedelta, timezone
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, BackgroundTasks, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from .config import settings
-from .database import Base, engine, get_db
+from .database import Base, SessionLocal, engine, get_db
 from . import models, schemas
 from .auth import get_current_user
 from .workflow import approve_stage, reject_stage, approved_list
@@ -141,8 +141,49 @@ def get_project_script(project_id: str, user: dict = Depends(get_current_user), 
     return serialize_script(artifact)
 
 
-@app.post("/api/projects/{project_id}/script/generate")
-async def create_project_script(project_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+async def run_script_generation(project_id: str, revision_note: str = ""):
+    """Executa a geração fora da requisição HTTP para sobreviver ao refresh do navegador."""
+    db = SessionLocal()
+    try:
+        project = db.query(models.Project).filter(models.Project.id == project_id).first()
+        artifact = db.query(models.ProjectScript).filter(models.ProjectScript.project_id == project_id).first()
+        if not project or not artifact:
+            logger.error("Projeto/roteiro não encontrado na tarefa em segundo plano (projeto=%s)", project_id)
+            return
+
+        try:
+            generated = await generate_script(
+                project.topic, project.duration_seconds, project.aspect_ratio, revision_note
+            )
+            artifact.title = generated["title"]
+            artifact.summary = generated["summary"]
+            artifact.scenes_json = json.dumps(generated["scenes"], ensure_ascii=False)
+            artifact.sources_json = json.dumps(generated["sources"], ensure_ascii=False)
+            artifact.status = "pending_review"
+            artifact.revision_note = ""
+            artifact.provider = generated["provider"]
+            artifact.model = generated["model"]
+            db.commit()
+            logger.info("Roteiro gerado com sucesso (projeto=%s, modelo=%s)", project_id, generated["model"])
+        except RuntimeError as exc:
+            artifact.status = "generation_failed"
+            db.commit()
+            logger.warning("Geração de roteiro falhou (projeto=%s): %s", project_id, str(exc)[:500])
+        except Exception:
+            artifact.status = "generation_failed"
+            db.commit()
+            logger.exception("Falha inesperada na tarefa de geração (projeto=%s)", project_id)
+    finally:
+        db.close()
+
+
+@app.post("/api/projects/{project_id}/script/generate", status_code=202)
+def create_project_script(
+    project_id: str,
+    background_tasks: BackgroundTasks,
+    user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     project = get_owned_project(project_id, user, db)
     if project.current_stage != "script":
         raise HTTPException(status_code=409, detail="A etapa de roteiro já foi concluída.")
@@ -161,8 +202,6 @@ async def create_project_script(project_id: str, user: dict = Depends(get_curren
         artifact = models.ProjectScript(project_id=project.id)
         db.add(artifact)
 
-    # Persiste o estado antes de chamar serviços externos. A interface consegue
-    # recuperar este status mesmo se o usuário atualizar ou fechar a página.
     artifact.status = "generating"
     artifact.revision_note = revision_note
     artifact.provider = "gemini"
@@ -171,31 +210,8 @@ async def create_project_script(project_id: str, user: dict = Depends(get_curren
     db.commit()
     db.refresh(artifact)
 
-    try:
-        generated = await generate_script(project.topic, project.duration_seconds, project.aspect_ratio, revision_note)
-    except RuntimeError as exc:
-        artifact.status = "generation_failed"
-        db.commit()
-        logger.warning("Geração de roteiro falhou (projeto=%s): %s", project.id, str(exc)[:500])
-        raise HTTPException(status_code=502, detail=str(exc))
-    except Exception:
-        artifact.status = "generation_failed"
-        db.commit()
-        logger.exception("Falha inesperada ao gerar roteiro do projeto %s", project.id)
-        raise HTTPException(status_code=502, detail="Falha ao pesquisar o tema ou gerar o roteiro. Consulte os logs do backend para identificar a causa.")
-
-    artifact.title = generated["title"]
-    artifact.summary = generated["summary"]
-    artifact.scenes_json = json.dumps(generated["scenes"], ensure_ascii=False)
-    artifact.sources_json = json.dumps(generated["sources"], ensure_ascii=False)
-    artifact.status = "pending_review"
-    artifact.revision_note = ""
-    artifact.provider = generated["provider"]
-    artifact.model = generated["model"]
-    db.commit()
-    db.refresh(artifact)
+    background_tasks.add_task(run_script_generation, project.id, revision_note)
     return serialize_script(artifact)
-
 
 @app.post("/api/projects/{project_id}/script/review")
 def review_project_script(project_id: str, payload: schemas.ScriptReviewIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
