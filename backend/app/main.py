@@ -142,8 +142,10 @@ async def create_project_script(project_id: str, user: dict = Depends(get_curren
     project = get_owned_project(project_id, user, db)
     if project.current_stage != "script":
         raise HTTPException(status_code=409, detail="A etapa de roteiro já foi concluída.")
+    previous = db.query(models.ProjectScript).filter(models.ProjectScript.project_id == project.id).first()
+    revision_note = previous.revision_note if previous and previous.status == "revision_requested" else ""
     try:
-        generated = await generate_script(project.topic, project.duration_seconds, project.aspect_ratio)
+        generated = await generate_script(project.topic, project.duration_seconds, project.aspect_ratio, revision_note)
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
     except Exception:
