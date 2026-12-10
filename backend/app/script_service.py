@@ -13,7 +13,7 @@ GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:ge
 
 async def research_topic(topic: str) -> list[dict]:
     """Busca referências públicas na Wikipédia em português."""
-    headers = {"User-Agent": "Estudio8Bit/0.1 (educational video research)"}
+    headers = {"User-Agent": f"Estudio8BitBot/0.1 (https://estudio-5ite.onrender.com/) httpx/{httpx.__version__}", "Accept": "application/json"}
     async with httpx.AsyncClient(timeout=20, headers=headers) as client:
         response = await client.get(
             WIKIPEDIA_API,
