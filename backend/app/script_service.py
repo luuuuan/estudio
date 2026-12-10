@@ -13,6 +13,12 @@ logger = logging.getLogger(__name__)
 RETRYABLE_STATUS_CODES = {408, 429, 500, 502, 503, 504}
 
 
+class ProviderError(RuntimeError):
+    def __init__(self, status_code: int, message: str):
+        super().__init__(message)
+        self.status_code = status_code
+
+
 WIKIPEDIA_API = "https://pt.wikipedia.org/w/api.php"
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
@@ -152,7 +158,7 @@ Material de pesquisa:
 
                 if response.status_code not in RETRYABLE_STATUS_CODES or attempt == 4:
                     logger.error("Gemini: HTTP %s (modelo=%s): %s", response.status_code, model, detail[:300])
-                    raise RuntimeError(f"Gemini HTTP {response.status_code}: {detail[:350]}")
+                    raise ProviderError(response.status_code, f"Gemini HTTP {response.status_code}: {detail[:350]}")
 
                 retry_after = response.headers.get("Retry-After")
                 try:
@@ -168,6 +174,8 @@ Material de pesquisa:
         payload = await call_model(settings.gemini_model)
         used_model = settings.gemini_model
     except RuntimeError as primary_error:
+        if isinstance(primary_error, ProviderError) and primary_error.status_code not in RETRYABLE_STATUS_CODES:
+            raise
         fallback_model = settings.gemini_fallback_model.strip()
         if not fallback_model or fallback_model == settings.gemini_model:
             raise
