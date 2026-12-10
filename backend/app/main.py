@@ -138,6 +138,15 @@ def get_project_script(project_id: str, user: dict = Depends(get_current_user), 
     artifact = db.query(models.ProjectScript).filter(models.ProjectScript.project_id == project.id).first()
     if not artifact:
         raise HTTPException(status_code=404, detail="Este projeto ainda não possui um roteiro.")
+    if artifact.status == "generating" and artifact.updated_at:
+        updated_at = artifact.updated_at
+        if updated_at.tzinfo is None:
+            updated_at = updated_at.replace(tzinfo=timezone.utc)
+        if datetime.now(timezone.utc) - updated_at >= timedelta(minutes=25):
+            artifact.status = "generation_failed"
+            db.commit()
+            db.refresh(artifact)
+            logger.warning("Geração antiga marcada como interrompida (projeto=%s)", project.id)
     return serialize_script(artifact)
 
 
