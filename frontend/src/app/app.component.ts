@@ -133,5 +133,5 @@ export class AppComponent implements OnInit {
     catch (e: any) { this.error=e.message || 'Erro ao atualizar etapa.'; }
   }
   progress(p: Project) { return p.current_stage==='completed'?100:({script:15,images:40,video_voice:68,final_review:88} as any)[p.current_stage] || 10; }
-  stageName(s: string) { return ({script:'Aguardando aprovação do roteiro',images:'Aguardando aprovação das imagens',video_voice:'Aguardando aprovação das imagens',final_review:'Revisão final',completed:'Concluído'} as any)[s] || s; }
+  stageName(s: string) { return ({script:'Aguardando aprovação do roteiro',images:'Aguardando aprovação das imagens',video_voice:'Aguardando aprovação da animação e narração',final_review:'Revisão final',completed:'Concluído'} as any)[s] || s; }
 }
