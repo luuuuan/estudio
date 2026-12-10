@@ -137,7 +137,7 @@ Material de pesquisa:
                         params={"key": settings.gemini_api_key},
                         json=request_body,
                     )
-                except (httpx.TimeoutException, httpx.NetworkError) as exc:
+                except httpx.TransportError as exc:
                     if attempt == 4:
                         logger.exception("Gemini: falha de rede após 5 tentativas (modelo=%s)", model)
                         raise RuntimeError("O serviço de IA está demorando ou temporariamente indisponível. Tente novamente.") from exc
