@@ -114,6 +114,7 @@ export class AppComponent implements OnInit {
         try {
           const script = await this.api.getScript(p.id);
           this.scriptStates[p.id] = script.status;
+          if (script.status === 'generating') void this.watchScriptGeneration(p);
         } catch {
           delete this.scriptStates[p.id];
         }
@@ -174,20 +175,48 @@ export class AppComponent implements OnInit {
     this.scriptLoadingId = p.id;
     this.scriptStates[p.id] = 'generating';
     try {
-      this.selectedScript = await this.api.generateScript(p.id);
-      this.selectedProject = p;
-      this.scriptStates[p.id] = this.selectedScript.status;
-      this.scriptNote = '';
+      const started = await this.api.generateScript(p.id);
+      this.scriptStates[p.id] = started.status;
+      void this.watchScriptGeneration(p, true);
     } catch (e: any) {
-      this.error = e.message || 'Não foi possível gerar o roteiro.';
+      this.error = e.message || 'Não foi possível iniciar a geração do roteiro.';
       try {
         const saved = await this.api.getScript(p.id);
         this.scriptStates[p.id] = saved.status;
+        if (saved.status === 'generating') void this.watchScriptGeneration(p, true);
       } catch {
         this.scriptStates[p.id] = 'generation_failed';
       }
     } finally {
       this.scriptLoadingId = '';
+    }
+  }
+
+  async watchScriptGeneration(p: Project, openWhenReady = false) {
+    for (let attempt = 0; attempt < 225; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 4000));
+      try {
+        const script = await this.api.getScript(p.id);
+        this.scriptStates[p.id] = script.status;
+        if (script.status === 'pending_review' || script.status === 'approved' || script.status === 'revision_requested') {
+          if (openWhenReady) {
+            this.selectedScript = script;
+            this.selectedProject = p;
+            this.scriptNote = script.revision_note || '';
+          }
+          return;
+        }
+        if (script.status === 'generation_failed') {
+          if (openWhenReady) this.error = 'A geração do roteiro falhou. Você pode tentar novamente.';
+          return;
+        }
+        if (script.status !== 'generating') return;
+      } catch {
+        // Uma falha temporária ao consultar o status não cancela a tarefa no backend.
+      }
+    }
+    if (this.scriptStates[p.id] === 'generating') {
+      this.error = 'A geração ainda está em andamento. Você pode voltar mais tarde; o estado ficará salvo.';
     }
   }
   async openScript(p: Project) {
