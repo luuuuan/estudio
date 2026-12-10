@@ -162,7 +162,7 @@ export class AppComponent implements OnInit {
     }
   }
 
-  async logout() { await this.auth.signOut(); this.projects = []; this.password = ''; this.authMode = 'login'; }
+  async logout() { await this.auth.signOut(); this.projects = []; this.scriptStates = {}; this.password = ''; this.authMode = 'login'; }
   clearMessages() { this.error = ''; this.notice = ''; }
   async create() {
     this.error = ''; this.loading = true;
