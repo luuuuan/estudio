@@ -87,7 +87,11 @@ import { AuthService } from './auth.service';
 export class AppComponent implements OnInit {
   private api = inject(ProjectService);
   auth = inject(AuthService);
-  projects: Project[] = [];\n  selectedProject: Project | null = null;\n  selectedScript: ProjectScript | null = null;\n  scriptLoadingId = '';\n  scriptNote = '';
+  projects: Project[] = [];
+  selectedProject: Project | null = null;
+  selectedScript: ProjectScript | null = null;
+  scriptLoadingId = '';
+  scriptNote = '';
   topic = ''; duration = 30; ratio = '9:16'; loading = false; error = '';
   authMode: 'login' | 'signup' | 'reset' | 'update' = 'login';
   email = ''; password = ''; name = ''; authLoading = false; notice = '';
