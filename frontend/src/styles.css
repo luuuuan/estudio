@@ -12,3 +12,13 @@
 .link-button{border:0;background:none;color:#ffe14a;font:11px 'DM Mono';cursor:pointer;padding:5px 0}.success{color:#8fe0a8;font-size:12px}
 .header-user{display:flex;align-items:center;gap:12px}.header-user>span{font-size:11px;color:#aaa3b8}.logout{background:transparent;border:1px solid #51485f;color:#c5bbd2;border-radius:5px;padding:8px 12px;cursor:pointer;font:10px 'DM Mono'}
 @media(max-width:520px){.auth-card{padding:25px 20px}.header-user>span{display:none}}
+
+
+.script-review{margin-top:34px;padding:24px;background:#171522;border:1px solid #393149;border-radius:12px}
+.script-review>p{color:#b9b1c7;line-height:1.6;font-size:13px}
+.script-review h3{font-size:14px;color:#ffe14a;margin:20px 0 10px}
+.script-scene,.script-source{padding:16px;margin:12px 0;background:#211e2d;border:1px solid #393149;border-radius:8px}
+.script-scene p,.script-source p{font-size:12px;line-height:1.6;color:#c4bdcf}
+.script-source a{color:#ffe14a;font-size:13px}
+.script-review textarea{display:block;width:100%;min-height:76px;margin:10px 0 16px;padding:12px;background:#242132;color:#f4efff;border:1px solid #3d374e;border-radius:6px;font:13px 'Space Grotesk';resize:vertical}
+.script-review .actions{display:flex;gap:10px;flex-wrap:wrap}
