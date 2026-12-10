@@ -54,7 +54,12 @@ import { AuthService } from './auth.service';
           <div class="thumb"><span class="pixel">8-BIT</span><span class="ratio">{{p.aspect_ratio}}</span><div class="orb">✦</div></div>
           <div class="project-info"><div class="project-status">{{p.status === 'needs_revision' ? 'Ajustes solicitados · ' : ''}}{{stageName(p.current_stage)}}</div><h3>{{p.topic}}</h3><p>{{p.duration_seconds}}s · {{p.aspect_ratio}} · {{p.status === 'ready_for_export' ? 'Pronto para exportação' : 'Em produção'}}</p>
             <div class="progress"><i [style.width.%]="progress(p)"></i></div>
-            <div class="actions" *ngIf="p.current_stage === 'script'"><button class="approve" (click)="generateScript(p)" [disabled]="scriptLoadingId === p.id">{{scriptLoadingId === p.id ? 'PESQUISANDO...' : '✦ Gerar roteiro'}}</button><button class="reject" (click)="openScript(p)">Ver roteiro</button></div>
+            <div class="project-status" *ngIf="p.current_stage === 'script' && scriptStates[p.id] === 'generating'">Pesquisa e geração do roteiro em andamento...</div>
+            <div class="actions" *ngIf="p.current_stage === 'script'">
+              <button class="approve" *ngIf="!['generating','pending_review','approved'].includes(scriptStates[p.id] || '')" (click)="generateScript(p)" [disabled]="scriptLoadingId === p.id">{{scriptLoadingId === p.id ? 'PESQUISANDO...' : scriptStates[p.id] === 'generation_failed' ? 'Tentar novamente' : scriptStates[p.id] === 'revision_requested' ? 'Gerar nova versão' : '✦ Gerar roteiro'}}</button>
+              <button class="approve" *ngIf="scriptStates[p.id] === 'generating'" disabled>PESQUISANDO...</button>
+              <button class="reject" *ngIf="['pending_review','approved','revision_requested'].includes(scriptStates[p.id] || '')" (click)="openScript(p)">Ver roteiro</button>
+            </div>
             <div class="actions" *ngIf="p.current_stage !== 'script' && p.current_stage !== 'completed'"><button class="approve" (click)="approve(p, true)">Aprovar etapa →</button><button class="reject" (click)="approve(p, false)">Solicitar ajuste</button></div>
             <div class="done" *ngIf="p.current_stage === 'completed'">✓ Etapas aprovadas — montagem será habilitada na próxima versão.</div>
           </div>
@@ -91,6 +96,7 @@ export class AppComponent implements OnInit {
   selectedProject: Project | null = null;
   selectedScript: ProjectScript | null = null;
   scriptLoadingId = '';
+  scriptStates: Record<string, string> = {};
   scriptNote = '';
   topic = ''; duration = 30; ratio = '9:16'; loading = false; error = '';
   authMode: 'login' | 'signup' | 'reset' | 'update' = 'login';
@@ -102,8 +108,19 @@ export class AppComponent implements OnInit {
     if (this.auth.user()) await this.refresh();
   }
   async refresh() {
-    try { this.projects = await this.api.list(); }
-    catch (e: any) { this.error = e.message || 'Não foi possível carregar seus projetos. Confira as políticas RLS.'; }
+    try {
+      this.projects = await this.api.list();
+      await Promise.all(this.projects.filter(p => p.current_stage === 'script').map(async p => {
+        try {
+          const script = await this.api.getScript(p.id);
+          this.scriptStates[p.id] = script.status;
+        } catch {
+          delete this.scriptStates[p.id];
+        }
+      }));
+    } catch (e: any) {
+      this.error = e.message || 'Não foi possível carregar seus projetos. Confira as políticas RLS.';
+    }
   }
   async submitAuth() {
     this.error = ''; this.notice = ''; this.authLoading = true;
@@ -153,13 +170,22 @@ export class AppComponent implements OnInit {
     finally { this.loading = false; }
   }
   async generateScript(p: Project) {
-    this.error = ''; this.scriptLoadingId = p.id;
+    this.error = '';
+    this.scriptLoadingId = p.id;
+    this.scriptStates[p.id] = 'generating';
     try {
       this.selectedScript = await this.api.generateScript(p.id);
       this.selectedProject = p;
+      this.scriptStates[p.id] = this.selectedScript.status;
       this.scriptNote = '';
     } catch (e: any) {
       this.error = e.message || 'Não foi possível gerar o roteiro.';
+      try {
+        const saved = await this.api.getScript(p.id);
+        this.scriptStates[p.id] = saved.status;
+      } catch {
+        this.scriptStates[p.id] = 'generation_failed';
+      }
     } finally {
       this.scriptLoadingId = '';
     }
@@ -169,7 +195,13 @@ export class AppComponent implements OnInit {
     try {
       this.selectedScript = await this.api.getScript(p.id);
       this.selectedProject = p;
+      this.scriptStates[p.id] = this.selectedScript.status;
       this.scriptNote = this.selectedScript.revision_note || '';
+      if (this.selectedScript.status === 'generating') {
+        this.error = 'A pesquisa e a geração deste roteiro ainda estão em andamento. Esta tela pode ser atualizada sem perder o progresso.';
+      } else if (this.selectedScript.status === 'generation_failed') {
+        this.error = 'A última tentativa de geração falhou. Você pode tentar novamente.';
+      }
     } catch (e: any) {
       this.error = e.message || 'Ainda não existe roteiro para este projeto. Clique em Gerar roteiro.';
     }
@@ -180,6 +212,7 @@ export class AppComponent implements OnInit {
     const project = this.selectedProject;
     try {
       this.selectedScript = await this.api.reviewScript(project.id, approved, this.scriptNote.trim());
+      this.scriptStates[project.id] = this.selectedScript.status;
       if (approved) {
         const updated = await this.api.approve(project.id, true);
         this.projects = this.projects.map(item => item.id === project.id ? updated : item);
