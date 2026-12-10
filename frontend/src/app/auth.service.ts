@@ -22,6 +22,16 @@ export class AuthService {
     });
   }
 
+  async getAccessToken(): Promise<string> {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    if (!data.session?.access_token) {
+      throw new Error('Sua sessão expirou. Faça login novamente.');
+    }
+    this.sessionState.set(data.session);
+    return data.session.access_token;
+  }
+
   async signUp(email: string, password: string, name: string) {
     const { data, error } = await supabase.auth.signUp({
       email, password,
