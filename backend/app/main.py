@@ -1,4 +1,5 @@
 import json
+import logging
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
@@ -8,6 +9,8 @@ from . import models, schemas
 from .auth import get_current_user
 from .workflow import approve_stage, reject_stage, approved_list
 from .script_service import generate_script
+
+logger = logging.getLogger(__name__)
 
 Base.metadata.create_all(bind=engine)
 
@@ -149,7 +152,8 @@ async def create_project_script(project_id: str, user: dict = Depends(get_curren
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
     except Exception:
-        raise HTTPException(status_code=502, detail="Falha ao pesquisar o tema ou gerar o roteiro. Tente novamente.")
+        logger.exception("Falha inesperada ao gerar roteiro do projeto %s", project.id)
+        raise HTTPException(status_code=502, detail="Falha ao pesquisar o tema ou gerar o roteiro. Consulte os logs do backend para identificar a causa.")
     artifact = db.query(models.ProjectScript).filter(models.ProjectScript.project_id == project.id).first()
     if not artifact:
         artifact = models.ProjectScript(project_id=project.id)
