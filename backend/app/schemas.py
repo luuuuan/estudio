@@ -35,3 +35,8 @@ class ProjectOut(BaseModel):
 class ApprovalIn(BaseModel):
     approved: bool
     note: str | None = None
+
+
+class ScriptReviewIn(BaseModel):
+    approved: bool
+    note: str | None = Field(default=None, max_length=2000)
