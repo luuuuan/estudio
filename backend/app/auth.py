@@ -1,4 +1,5 @@
 from functools import lru_cache
+import logging
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
@@ -6,6 +7,7 @@ from jwt import PyJWKClient
 from jwt.exceptions import InvalidTokenError
 from .config import settings
 
+logger = logging.getLogger(__name__)
 bearer_scheme = HTTPBearer(auto_error=False)
 
 @lru_cache
@@ -29,5 +31,7 @@ def get_current_user(credentials: HTTPAuthorizationCredentials | None = Depends(
             raise InvalidTokenError("Token sem identificador de usuário.")
         return {"id": payload["sub"], "email": payload.get("email")}
     except Exception as exc:
+        # Registra a causa técnica sem expor o token recebido.
+        logger.exception("Falha ao validar token Supabase (%s)", type(exc).__name__)
         # Falhas de chave/rede também devem negar acesso, nunca liberar a rota.
         raise HTTPException(status_code=401, detail="Token inválido ou expirado.") from exc
