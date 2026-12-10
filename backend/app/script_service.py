@@ -61,7 +61,7 @@ async def research_topic(topic: str) -> list[dict]:
         return sources
 
 
-async def generate_script(topic: str, duration_seconds: int, aspect_ratio: str) -> dict:
+async def generate_script(topic: str, duration_seconds: int, aspect_ratio: str, revision_note: str = '') -> dict:
     if not settings.gemini_api_key:
         raise RuntimeError(
             "A chave do Gemini ainda não está configurada no Render. "
