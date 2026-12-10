@@ -193,7 +193,7 @@ def create_project_script(
         updated_at = artifact.updated_at
         if updated_at and updated_at.tzinfo is None:
             updated_at = updated_at.replace(tzinfo=timezone.utc)
-        if updated_at and datetime.now(timezone.utc) - updated_at < timedelta(minutes=15):
+        if updated_at and datetime.now(timezone.utc) - updated_at < timedelta(minutes=25):
             raise HTTPException(status_code=409, detail="A pesquisa deste roteiro já está em andamento.")
         logger.warning("Geração anterior parece interrompida; permitindo nova tentativa (projeto=%s)", project.id)
 
