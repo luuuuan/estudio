@@ -5,7 +5,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:4200,https://estudio-5ite.onrender.com"
     supabase_url: str = "https://dvaerkinjahtlyteyuki.supabase.co"
     ai_provider: str = "mock"
-    ai_api_key: str = ""
+    ai_api_key: str = ""\n    gemini_api_key: str = ""\n    gemini_model: str = "gemini-3.7-flash"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
