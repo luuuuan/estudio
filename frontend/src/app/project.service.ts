@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { environment } from '../environments/environment';
 import { AuthService } from './auth.service';
-import { Project } from './project.model';
+import { Project, ProjectScript } from './project.model';
 
 @Injectable({ providedIn: 'root' })
 export class ProjectService {
@@ -46,6 +46,21 @@ export class ProjectService {
     return this.request<Project>('/projects', {
       method: 'POST',
       body: JSON.stringify(input)
+    });
+  }
+
+  async generateScript(id: string): Promise<ProjectScript> {
+    return this.request<ProjectScript>(`/projects/${encodeURIComponent(id)}/script/generate`, { method: 'POST' });
+  }
+
+  async getScript(id: string): Promise<ProjectScript> {
+    return this.request<ProjectScript>(`/projects/${encodeURIComponent(id)}/script`);
+  }
+
+  async reviewScript(id: string, approved: boolean, note = ''): Promise<ProjectScript> {
+    return this.request<ProjectScript>(`/projects/${encodeURIComponent(id)}/script/review`, {
+      method: 'POST',
+      body: JSON.stringify({ approved, note })
     });
   }
 
