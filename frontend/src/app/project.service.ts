@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { environment } from '../environments/environment';
 import { AuthService } from './auth.service';
-import { Project, ProjectScript } from './project.model';
+import { Project, ProjectScript, ProjectImage } from './project.model';
 
 @Injectable({ providedIn: 'root' })
 export class ProjectService {
@@ -71,3 +71,22 @@ export class ProjectService {
     });
   }
 }
+
+
+  async getImages(id: string): Promise<ProjectImage[]> {
+    return this.request<ProjectImage[]>(`/projects/${encodeURIComponent(id)}/images`);
+  }
+
+  async generateImages(id: string): Promise<{ status: string; message: string }> {
+    return this.request<{ status: string; message: string }>(`/projects/${encodeURIComponent(id)}/images/generate`, { method: 'POST' });
+  }
+
+  async reviewImage(projectId: string, imageId: string, approved: boolean, note = ''): Promise<ProjectImage> {
+    return this.request<ProjectImage>(`/projects/${encodeURIComponent(projectId)}/images/${encodeURIComponent(imageId)}/review`, {
+      method: 'POST', body: JSON.stringify({ approved, note })
+    });
+  }
+
+  async regenerateImage(projectId: string, imageId: string): Promise<{ status: string }> {
+    return this.request<{ status: string }>(`/projects/${encodeURIComponent(projectId)}/images/${encodeURIComponent(imageId)}/generate`, { method: 'POST' });
+  }
