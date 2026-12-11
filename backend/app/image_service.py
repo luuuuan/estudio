@@ -1,6 +1,5 @@
 import base64
 import logging
-import random
 from urllib.parse import quote
 
 import httpx
@@ -117,7 +116,7 @@ async def _generate_cloudflare(prompt: str, aspect_ratio: str) -> tuple[bytes, s
     }
     try:
         async with httpx.AsyncClient(timeout=240) as client:
-            response = await client.post(url, headers=headers, data=data)
+            response = await client.post(\n                url,\n                headers=headers,\n                files={key: (None, value) for key, value in data.items()},\n            )
     except httpx.TransportError as exc:
         raise ImageProviderError("Falha de conexão com Cloudflare Workers AI.") from exc
 
