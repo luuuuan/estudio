@@ -286,12 +286,12 @@ async def run_one_image(project_id: str, image_id: str, revision_note: str = "")
             db.commit()
             return
         try:
-            path, model = await generate_and_store_image(scene, scenes, project.aspect_ratio, project_id, revision_note)
+            path, model, provider = await generate_and_store_image(scene, scenes, project.aspect_ratio, project_id, revision_note)
             image.storage_path = path
             image.status = "pending_review"
             image.error_message = ""
             image.revision_note = ""
-            image.provider = "gemini"
+            image.provider = provider
             image.model = model
             db.commit()
             logger.info("Imagem da cena %s gerada (projeto=%s, modelo=%s)", image.scene_number, project_id, model)
