@@ -40,3 +40,8 @@ class ApprovalIn(BaseModel):
 class ScriptReviewIn(BaseModel):
     approved: bool
     note: str | None = Field(default=None, max_length=2000)
+
+
+class ImageReviewIn(BaseModel):
+    approved: bool
+    note: str | None = Field(default=None, max_length=2000)
