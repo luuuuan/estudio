@@ -96,7 +96,7 @@ import { AuthService } from './auth.service';
             <div class="generated-image-preview" *ngIf="image.image_url; else imagePending"><img [src]="image.image_url" [alt]="'Imagem da cena ' + image.scene_number" /></div>
             <ng-template #imagePending><div class="generated-image-placeholder">{{image.status === 'generating' ? 'GERANDO CENA...' : image.status === 'generation_failed' ? 'FALHA NA GERAÇÃO' : 'IMAGEM INDISPONÍVEL'}}</div></ng-template>
             <div class="generated-image-info">
-              <div class="project-status">CENA {{image.scene_number}} · {{image.status}}</div>
+              <div class="project-status">CENA {{image.scene_number}} · {{imageStatusName(image.status)}}</div>
               <p>{{image.prompt}}</p>
               <p class="error" *ngIf="image.error_message">{{image.error_message}}</p>
               <textarea *ngIf="image.status === 'revision_requested'" [(ngModel)]="imageNotes[image.id]" placeholder="O que deve mudar nesta imagem?"></textarea>
@@ -336,7 +336,7 @@ export class AppComponent implements OnInit {
     } catch (e: any) { this.error = e.message || 'Não foi possível carregar as imagens.'; }
   }
   closeImages() { this.selectedImagesProject = null; this.selectedImages = []; }
-  isImageApproved(image: ProjectImage) { return image.status === 'approved'; }
+  imageStatusName(status: string) { return ({generating:'GERANDO',pending_review:'AGUARDANDO APROVAÇÃO',approved:'APROVADA',revision_requested:'AJUSTES SOLICITADOS',generation_failed:'FALHA NA GERAÇÃO'} as any)[status] || status; }
   allImagesApproved() { return this.selectedImages.length > 0 && this.selectedImages.every(image => image.status === 'approved'); }
   async reviewImage(image: ProjectImage, approved: boolean) {
     if (!this.selectedImagesProject) return;
