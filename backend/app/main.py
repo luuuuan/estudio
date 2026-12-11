@@ -324,6 +324,21 @@ async def run_image_generation(project_id: str):
 async def get_project_images(project_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     project = get_owned_project(project_id, user, db)
     images = db.query(models.ProjectImage).filter(models.ProjectImage.project_id == project.id).order_by(models.ProjectImage.scene_number.asc()).all()
+    now = datetime.now(timezone.utc)
+    changed = False
+    for item in images:
+        updated_at = item.updated_at
+        if item.status == "generating" and updated_at:
+            if updated_at.tzinfo is None:
+                updated_at = updated_at.replace(tzinfo=timezone.utc)
+            if now - updated_at >= timedelta(minutes=25):
+                item.status = "generation_failed"
+                item.error_message = "A tarefa foi interrompida ou excedeu o tempo limite. Você pode tentar novamente."
+                changed = True
+    if changed:
+        db.commit()
+        for item in images:
+            db.refresh(item)
     return await serialize_images(images)
 
 
@@ -343,7 +358,17 @@ def start_project_images(project_id: str, background_tasks: BackgroundTasks, use
     if not scenes:
         raise HTTPException(status_code=409, detail="O roteiro não possui cenas.")
     images = db.query(models.ProjectImage).filter(models.ProjectImage.project_id == project.id).all()
+    now = datetime.now(timezone.utc)
+    for item in images:
+        updated_at = item.updated_at
+        if item.status == "generating" and updated_at:
+            if updated_at.tzinfo is None:
+                updated_at = updated_at.replace(tzinfo=timezone.utc)
+            if now - updated_at >= timedelta(minutes=25):
+                item.status = "generation_failed"
+                item.error_message = "A tarefa anterior foi interrompida ou excedeu o tempo limite."
     if any(item.status == "generating" for item in images):
+        db.commit()
         raise HTTPException(status_code=409, detail="A geração das imagens já está em andamento.")
     by_scene = {item.scene_number: item for item in images}
     for scene in scenes:
