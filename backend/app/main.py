@@ -10,6 +10,7 @@ from . import models, schemas
 from .auth import get_current_user
 from .workflow import approve_stage, reject_stage, approved_list
 from .script_service import generate_script
+from .image_service import generate_and_store_image, create_signed_image_url
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +80,13 @@ def approve_project_stage(project_id: str, payload: schemas.ApprovalIn, user: di
         artifact = db.query(models.ProjectScript).filter(models.ProjectScript.project_id == project.id).first()
         if not artifact or artifact.status != "approved":
             raise HTTPException(status_code=409, detail="Gere e aprove o roteiro antes de avançar para as imagens.")
+    if payload.approved and project.current_stage == "images":
+        script = db.query(models.ProjectScript).filter(models.ProjectScript.project_id == project.id).first()
+        images = db.query(models.ProjectImage).filter(models.ProjectImage.project_id == project.id).all()
+        expected = len(json.loads(script.scenes_json or "[]")) if script else 0
+        if expected == 0 or len(images) != expected or any(item.status != "approved" for item in images):
+            raise HTTPException(status_code=409, detail="Gere e aprove todas as imagens antes de avançar para a animação e narração.")
+
     if not payload.approved:
         reject_stage(project)
         db.commit()
@@ -236,3 +244,155 @@ def review_project_script(project_id: str, payload: schemas.ScriptReviewIn, user
     db.commit()
     db.refresh(artifact)
     return serialize_script(artifact)
+
+
+def serialize_image(image):
+    return {
+        "id": image.id,
+        "scene_number": image.scene_number,
+        "prompt": image.prompt,
+        "status": image.status,
+        "revision_note": image.revision_note,
+        "error_message": image.error_message,
+        "provider": image.provider,
+        "model": image.model,
+        "updated_at": image.updated_at,
+    }
+
+
+async def serialize_images(images):
+    result = []
+    for item in images:
+        data = serialize_image(item)
+        data["image_url"] = await create_signed_image_url(item.storage_path) if item.storage_path and settings.supabase_service_role_key else ""
+        result.append(data)
+    return result
+
+
+async def run_one_image(project_id: str, image_id: str, revision_note: str = ""):
+    db = SessionLocal()
+    try:
+        project = db.query(models.Project).filter(models.Project.id == project_id).first()
+        artifact = db.query(models.ProjectScript).filter(models.ProjectScript.project_id == project_id).first()
+        image = db.query(models.ProjectImage).filter(models.ProjectImage.id == image_id, models.ProjectImage.project_id == project_id).first()
+        if not project or not artifact or not image:
+            logger.error("Projeto, roteiro ou imagem ausente na tarefa (projeto=%s, imagem=%s)", project_id, image_id)
+            return
+        scenes = json.loads(artifact.scenes_json or "[]")
+        scene = next((item for item in scenes if int(item.get("number", 0)) == image.scene_number), None)
+        if not scene:
+            image.status = "generation_failed"
+            image.error_message = "Cena correspondente não encontrada no roteiro."
+            db.commit()
+            return
+        try:
+            path, model = await generate_and_store_image(scene, scenes, project.aspect_ratio, project_id, revision_note)
+            image.storage_path = path
+            image.status = "pending_review"
+            image.error_message = ""
+            image.revision_note = ""
+            image.provider = "gemini"
+            image.model = model
+            db.commit()
+            logger.info("Imagem da cena %s gerada (projeto=%s, modelo=%s)", image.scene_number, project_id, model)
+        except Exception as exc:
+            image.status = "generation_failed"
+            image.error_message = str(exc)[:500]
+            db.commit()
+            logger.exception("Falha ao gerar imagem da cena %s (projeto=%s)", image.scene_number, project_id)
+    finally:
+        db.close()
+
+
+async def run_image_generation(project_id: str):
+    db = SessionLocal()
+    try:
+        images = (
+            db.query(models.ProjectImage)
+            .filter(models.ProjectImage.project_id == project_id, models.ProjectImage.status == "generating")
+            .order_by(models.ProjectImage.scene_number.asc())
+            .all()
+        )
+        ids = [item.id for item in images]
+    finally:
+        db.close()
+    for image_id in ids:
+        await run_one_image(project_id, image_id)
+
+
+@app.get("/api/projects/{project_id}/images")
+async def get_project_images(project_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    project = get_owned_project(project_id, user, db)
+    images = db.query(models.ProjectImage).filter(models.ProjectImage.project_id == project.id).order_by(models.ProjectImage.scene_number.asc()).all()
+    return await serialize_images(images)
+
+
+@app.post("/api/projects/{project_id}/images/generate", status_code=202)
+def start_project_images(project_id: str, background_tasks: BackgroundTasks, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    project = get_owned_project(project_id, user, db)
+    if project.current_stage != "images":
+        raise HTTPException(status_code=409, detail="Aprove o roteiro antes de gerar as imagens.")
+    if not settings.image_generation_enabled:
+        raise HTTPException(status_code=503, detail="A geração de imagens ainda não está habilitada. Configure o provedor e o armazenamento no Render.")
+    if not settings.supabase_service_role_key:
+        raise HTTPException(status_code=503, detail="O armazenamento seguro ainda não está configurado no backend.")
+    artifact = db.query(models.ProjectScript).filter(models.ProjectScript.project_id == project.id).first()
+    if not artifact or artifact.status != "approved":
+        raise HTTPException(status_code=409, detail="O roteiro precisa estar aprovado.")
+    scenes = json.loads(artifact.scenes_json or "[]")
+    if not scenes:
+        raise HTTPException(status_code=409, detail="O roteiro não possui cenas.")
+    images = db.query(models.ProjectImage).filter(models.ProjectImage.project_id == project.id).all()
+    if any(item.status == "generating" for item in images):
+        raise HTTPException(status_code=409, detail="A geração das imagens já está em andamento.")
+    by_scene = {item.scene_number: item for item in images}
+    for scene in scenes:
+        number = int(scene.get("number", 0))
+        item = by_scene.get(number)
+        if item and item.status in {"approved", "pending_review"}:
+            continue
+        if not item:
+            item = models.ProjectImage(project_id=project.id, scene_number=number)
+            db.add(item)
+        item.status = "generating"
+        item.prompt = str(scene.get("visual_description", ""))[:4000]
+        item.error_message = ""
+        item.revision_note = item.revision_note or ""
+    db.commit()
+    background_tasks.add_task(run_image_generation, project.id)
+    return {"status": "generating", "message": "Geração das imagens iniciada."}
+
+
+@app.post("/api/projects/{project_id}/images/{image_id}/review")
+def review_project_image(project_id: str, image_id: str, payload: schemas.ImageReviewIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    project = get_owned_project(project_id, user, db)
+    if project.current_stage != "images":
+        raise HTTPException(status_code=409, detail="O projeto não está na etapa de imagens.")
+    image = db.query(models.ProjectImage).filter(models.ProjectImage.id == image_id, models.ProjectImage.project_id == project.id).first()
+    if not image:
+        raise HTTPException(status_code=404, detail="Imagem não encontrada.")
+    if image.status not in {"pending_review", "approved", "revision_requested"}:
+        raise HTTPException(status_code=409, detail="A imagem ainda não está disponível para revisão.")
+    image.status = "approved" if payload.approved else "revision_requested"
+    image.revision_note = "" if payload.approved else (payload.note or "Ajustes solicitados.")
+    db.commit()
+    db.refresh(image)
+    return serialize_image(image)
+
+
+@app.post("/api/projects/{project_id}/images/{image_id}/generate", status_code=202)
+def regenerate_project_image(project_id: str, image_id: str, background_tasks: BackgroundTasks, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    project = get_owned_project(project_id, user, db)
+    if project.current_stage != "images":
+        raise HTTPException(status_code=409, detail="O projeto não está na etapa de imagens.")
+    if not settings.image_generation_enabled or not settings.supabase_service_role_key:
+        raise HTTPException(status_code=503, detail="O provedor de imagens e o armazenamento ainda não estão habilitados.")
+    image = db.query(models.ProjectImage).filter(models.ProjectImage.id == image_id, models.ProjectImage.project_id == project.id).first()
+    if not image or image.status not in {"revision_requested", "generation_failed"}:
+        raise HTTPException(status_code=409, detail="Somente imagens com ajustes solicitados ou falha podem ser geradas novamente.")
+    note = image.revision_note
+    image.status = "generating"
+    image.error_message = ""
+    db.commit()
+    background_tasks.add_task(run_one_image, project.id, image.id, note)
+    return {"status": "generating"}
