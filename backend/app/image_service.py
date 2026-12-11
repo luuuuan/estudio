@@ -99,15 +99,19 @@ def _cloudflare_dimensions(aspect_ratio: str) -> tuple[int, int]:
 
 
 async def _generate_cloudflare(prompt: str, aspect_ratio: str) -> tuple[bytes, str]:
-    if not settings.cloudflare_account_id or not settings.cloudflare_api_token:
+    # Render environment values can accidentally contain trailing newlines/spaces.
+    account_id = settings.cloudflare_account_id.strip()
+    api_token = settings.cloudflare_api_token.strip()
+    model = settings.cloudflare_image_model.strip()
+
+    if not account_id or not api_token:
         raise ImageProviderError(
             "Fallback Cloudflare indisponível: configure CLOUDFLARE_ACCOUNT_ID e CLOUDFLARE_API_TOKEN no Render."
         )
 
     width, height = _cloudflare_dimensions(aspect_ratio)
-    model = settings.cloudflare_image_model
-    url = CLOUDFLARE_RUN_URL.format(account_id=settings.cloudflare_account_id, model=model)
-    headers = {"Authorization": f"Bearer {settings.cloudflare_api_token}"}
+    url = CLOUDFLARE_RUN_URL.format(account_id=account_id, model=model)
+    headers = {"Authorization": f"Bearer {api_token}"}
     data = {
         "prompt": prompt[:2048],
         "width": str(width),
@@ -122,7 +126,7 @@ async def _generate_cloudflare(prompt: str, aspect_ratio: str) -> tuple[bytes, s
                 files={key: (None, value) for key, value in data.items()},
             )
     except httpx.TransportError as exc:
-        raise ImageProviderError("Falha de conexão com Cloudflare Workers AI.") from exc
+        raise ImageProviderError("Falha de conexão com Cloudflare Workers AI.") from None
 
     if response.status_code >= 400:
         try:
