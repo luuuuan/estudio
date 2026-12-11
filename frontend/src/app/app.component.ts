@@ -2,7 +2,7 @@ import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ProjectService } from './project.service';
-import { Project, ProjectScript } from './project.model';
+import { Project, ProjectScript, ProjectImage } from './project.model';
 import { AuthService } from './auth.service';
 
 @Component({
@@ -60,6 +60,10 @@ import { AuthService } from './auth.service';
               <button class="approve" *ngIf="scriptStates[p.id] === 'generating'" disabled>PESQUISANDO...</button>
               <button class="reject" *ngIf="['pending_review','approved','revision_requested'].includes(scriptStates[p.id] || '')" (click)="openScript(p)">Ver roteiro</button>
             </div>
+            <div class="actions" *ngIf="p.current_stage === 'images'">
+              <button class="approve" *ngIf="!imageStates[p.id] || imageStates[p.id] === 'empty'" (click)="generateImages(p)" [disabled]="imageLoadingId === p.id">{{imageLoadingId === p.id ? 'GERANDO...' : '✦ Gerar imagens'}}</button>
+              <button class="reject" *ngIf="imageStates[p.id] && imageStates[p.id] !== 'empty'" (click)="openImages(p)">Ver imagens</button>
+            </div>
             <div class="actions" *ngIf="p.current_stage !== 'script' && p.current_stage !== 'completed'"><button class="approve" (click)="approve(p, true)">Aprovar etapa →</button><button class="reject" (click)="approve(p, false)">Solicitar ajuste</button></div>
             <div class="done" *ngIf="p.current_stage === 'completed'">✓ Etapas aprovadas — montagem será habilitada na próxima versão.</div>
           </div>
@@ -84,6 +88,33 @@ import { AuthService } from './auth.service';
         <textarea [(ngModel)]="scriptNote" placeholder="Descreva o que precisa ser alterado no roteiro..."></textarea>
         <div class="actions"><button class="approve" (click)="reviewScript(true)">Aprovar roteiro →</button><button class="reject" (click)="reviewScript(false)">Solicitar ajustes</button></div>
       </section>
+      <section class="image-review" *ngIf="selectedImagesProject">
+        <div class="section-head"><div><div class="eyebrow">ETAPA 2 / IDENTIDADE VISUAL E IMAGENS</div><h2>{{selectedImagesProject.topic}}</h2></div><button class="reject" (click)="closeImages()">Fechar</button></div>
+        <p class="hint">Revise cada cena. Aprove as imagens individualmente ou solicite uma nova versão.</p>
+        <div class="image-grid">
+          <article class="generated-image" *ngFor="let image of selectedImages">
+            <div class="generated-image-preview" *ngIf="image.image_url; else imagePending"><img [src]="image.image_url" [alt]="'Imagem da cena ' + image.scene_number" /></div>
+            <ng-template #imagePending><div class="generated-image-placeholder">{{image.status === 'generating' ? 'GERANDO CENA...' : image.status === 'generation_failed' ? 'FALHA NA GERAÇÃO' : 'IMAGEM INDISPONÍVEL'}}</div></ng-template>
+            <div class="generated-image-info">
+              <div class="project-status">CENA {{image.scene_number}} · {{image.status}}</div>
+              <p>{{image.prompt}}</p>
+              <p class="error" *ngIf="image.error_message">{{image.error_message}}</p>
+              <textarea *ngIf="image.status === 'revision_requested'" [(ngModel)]="imageNotes[image.id]" placeholder="O que deve mudar nesta imagem?"></textarea>
+              <div class="actions" *ngIf="image.status === 'pending_review'">
+                <button class="approve" (click)="reviewImage(image, true)">Aprovar</button>
+                <button class="reject" (click)="reviewImage(image, false)">Solicitar ajuste</button>
+              </div>
+              <div class="actions" *ngIf="image.status === 'revision_requested' || image.status === 'generation_failed'">
+                <button class="approve" (click)="regenerateImage(image)">Gerar novamente</button>
+              </div>
+              <span class="done" *ngIf="image.status === 'approved'">✓ Imagem aprovada</span>
+            </div>
+          </article>
+        </div>
+        <div class="actions image-stage-actions" *ngIf="selectedImages.length && selectedImages.every(isImageApproved)">
+          <button class="approve" (click)="approveImagesStage()">Aprovar todas as imagens e avançar →</button>
+        </div>
+      </section>
       <footer>ESTÚDIO 8-BIT <span>BUILD 0.1.0 · FEITO PARA CRIAR</span></footer>
     </section>
   </main>
@@ -95,6 +126,11 @@ export class AppComponent implements OnInit {
   projects: Project[] = [];
   selectedProject: Project | null = null;
   selectedScript: ProjectScript | null = null;
+  selectedImagesProject: Project | null = null;
+  selectedImages: ProjectImage[] = [];
+  imageStates: Record<string, string> = {};
+  imageNotes: Record<string, string> = {};
+  imageLoadingId = '';
   scriptLoadingId = '';
   scriptStates: Record<string, string> = {};
   scriptNote = '';
@@ -117,6 +153,15 @@ export class AppComponent implements OnInit {
           if (script.status === 'generating') void this.watchScriptGeneration(p);
         } catch {
           delete this.scriptStates[p.id];
+        }
+      }));
+      await Promise.all(this.projects.filter(p => p.current_stage === 'images').map(async p => {
+        try {
+          const images = await this.api.getImages(p.id);
+          this.imageStates[p.id] = images.length ? this.summarizeImageState(images) : 'empty';
+          if (images.some(image => image.status === 'generating')) void this.watchImageGeneration(p);
+        } catch {
+          this.imageStates[p.id] = 'empty';
         }
       }));
     } catch (e: any) {
@@ -252,6 +297,67 @@ export class AppComponent implements OnInit {
     } catch (e: any) {
       this.error = e.message || 'Não foi possível registrar a revisão do roteiro.';
     }
+  }
+  summarizeImageState(images: ProjectImage[]) {
+    if (images.some(image => image.status === 'generating')) return 'generating';
+    if (images.some(image => image.status === 'generation_failed')) return 'generation_failed';
+    if (images.every(image => image.status === 'approved')) return 'approved';
+    return 'pending_review';
+  }
+  async generateImages(p: Project) {
+    this.error = ''; this.imageLoadingId = p.id;
+    try {
+      await this.api.generateImages(p.id);
+      this.imageStates[p.id] = 'generating';
+      void this.watchImageGeneration(p, true);
+    } catch (e: any) { this.error = e.message || 'Não foi possível iniciar a geração das imagens.'; }
+    finally { this.imageLoadingId = ''; }
+  }
+  async watchImageGeneration(p: Project, openWhenReady = false) {
+    for (let attempt = 0; attempt < 225; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 5000));
+      try {
+        const images = await this.api.getImages(p.id);
+        this.imageStates[p.id] = this.summarizeImageState(images);
+        if (openWhenReady) { this.selectedImagesProject = p; this.selectedImages = images; }
+        else if (this.selectedImagesProject?.id === p.id) this.selectedImages = images;
+        if (!images.some(image => image.status === 'generating')) return;
+      } catch { /* falha temporária de consulta não cancela a tarefa */ }
+    }
+    this.error = 'A geração ainda está em andamento. Você pode voltar mais tarde.';
+  }
+  async openImages(p: Project) {
+    this.error = '';
+    try {
+      this.selectedImages = await this.api.getImages(p.id);
+      this.selectedImagesProject = p;
+      this.imageStates[p.id] = this.summarizeImageState(this.selectedImages);
+      if (this.selectedImages.some(image => image.status === 'generating')) void this.watchImageGeneration(p);
+    } catch (e: any) { this.error = e.message || 'Não foi possível carregar as imagens.'; }
+  }
+  closeImages() { this.selectedImagesProject = null; this.selectedImages = []; }
+  isImageApproved(image: ProjectImage) { return image.status === 'approved'; }
+  async reviewImage(image: ProjectImage, approved: boolean) {
+    if (!this.selectedImagesProject) return;
+    try {
+      await this.api.reviewImage(this.selectedImagesProject.id, image.id, approved, this.imageNotes[image.id] || '');
+      this.selectedImages = await this.api.getImages(this.selectedImagesProject.id);
+      this.imageStates[this.selectedImagesProject.id] = this.summarizeImageState(this.selectedImages);
+    } catch (e: any) { this.error = e.message || 'Não foi possível salvar a revisão da imagem.'; }
+  }
+  async regenerateImage(image: ProjectImage) {
+    if (!this.selectedImagesProject) return;
+    try {
+      await this.api.regenerateImage(this.selectedImagesProject.id, image.id);
+      this.imageStates[this.selectedImagesProject.id] = 'generating';
+      void this.watchImageGeneration(this.selectedImagesProject, true);
+    } catch (e: any) { this.error = e.message || 'Não foi possível gerar novamente a imagem.'; }
+  }
+  async approveImagesStage() {
+    if (!this.selectedImagesProject) return;
+    const project = this.selectedImagesProject;
+    await this.approve(project, true);
+    this.closeImages();
   }
   async approve(p: Project, approved: boolean) {
     try { const updated = await this.api.approve(p.id, approved); this.projects=this.projects.map(x=>x.id===p.id?updated:x); }
