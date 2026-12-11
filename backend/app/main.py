@@ -294,7 +294,7 @@ async def run_one_image(project_id: str, image_id: str, revision_note: str = "")
             image.provider = provider
             image.model = model
             db.commit()
-            logger.info("Imagem da cena %s gerada (projeto=%s, modelo=%s)", image.scene_number, project_id, model)
+            logger.info("Imagem da cena %s gerada (projeto=%s, provedor=%s, modelo=%s)", image.scene_number, project_id, provider, model)
         except Exception as exc:
             image.status = "generation_failed"
             image.error_message = str(exc)[:500]
