@@ -30,3 +30,17 @@ export interface ProjectScript {
   model: string;
   updated_at: string;
 }
+
+
+export interface ProjectImage {
+  id: string;
+  scene_number: number;
+  prompt: string;
+  status: string;
+  revision_note: string;
+  error_message: string;
+  provider: string;
+  model: string;
+  updated_at: string;
+  image_url: string;
+}
