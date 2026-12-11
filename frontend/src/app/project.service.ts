@@ -91,3 +91,4 @@ export class ProjectService {
     return this.request<{ status: string }>(`/projects/${encodeURIComponent(projectId)}/images/${encodeURIComponent(imageId)}/generate`, { method: 'POST' });
   
 }
+}
