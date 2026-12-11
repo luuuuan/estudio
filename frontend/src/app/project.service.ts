@@ -70,7 +70,7 @@ export class ProjectService {
       body: JSON.stringify({ approved })
     });
   }
-}
+
 
 
   async getImages(id: string): Promise<ProjectImage[]> {
@@ -89,4 +89,5 @@ export class ProjectService {
 
   async regenerateImage(projectId: string, imageId: string): Promise<{ status: string }> {
     return this.request<{ status: string }>(`/projects/${encodeURIComponent(projectId)}/images/${encodeURIComponent(imageId)}/generate`, { method: 'POST' });
-  }
+  
+}
