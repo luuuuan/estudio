@@ -22,3 +22,18 @@
 .script-source a{color:#ffe14a;font-size:13px}
 .script-review textarea{display:block;width:100%;min-height:76px;margin:10px 0 16px;padding:12px;background:#242132;color:#f4efff;border:1px solid #3d374e;border-radius:6px;font:13px 'Space Grotesk';resize:vertical}
 .script-review .actions{display:flex;gap:10px;flex-wrap:wrap}
+
+
+/* Image generation and human review */
+.image-review{margin-top:34px;padding:24px;background:#171522;border:1px solid #393149;border-radius:12px}
+.image-review>p{color:#aaa1b9;font-size:12px;line-height:1.6}
+.image-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+.generated-image{overflow:hidden;background:#211e2d;border:1px solid #393149;border-radius:9px}
+.generated-image-preview{width:100%;aspect-ratio:9/16;background:#15131e;display:grid;place-items:center;overflow:hidden}
+.generated-image-preview img{width:100%;height:100%;object-fit:contain}
+.generated-image-placeholder{width:100%;aspect-ratio:9/16;display:grid;place-items:center;background:#242132;color:#ffe14a;font:11px 'DM Mono';text-align:center;padding:15px}
+.generated-image-info{padding:14px}
+.generated-image-info p{font-size:11px;line-height:1.55;color:#b9b1c7;overflow-wrap:anywhere}
+.generated-image-info textarea{width:100%;min-height:65px;margin:8px 0;padding:10px;background:#242132;color:#f4efff;border:1px solid #3d374e;border-radius:6px;font:12px 'Space Grotesk';resize:vertical}
+.image-stage-actions{margin-top:20px}
+@media(max-width:520px){.image-review{padding:16px}.image-grid{grid-template-columns:1fr}}
