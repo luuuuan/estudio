@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     supabase_service_role_key: str = ""
     supabase_storage_bucket: str = "project-assets"
     image_generation_enabled: bool = False
+    cloudflare_account_id: str = ""
+    cloudflare_api_token: str = ""
+    cloudflare_image_model: str = "@cf/black-forest-labs/flux-2-klein-4b"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
