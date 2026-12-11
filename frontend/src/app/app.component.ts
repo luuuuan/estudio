@@ -64,7 +64,7 @@ import { AuthService } from './auth.service';
               <button class="approve" *ngIf="!imageStates[p.id] || imageStates[p.id] === 'empty'" (click)="generateImages(p)" [disabled]="imageLoadingId === p.id">{{imageLoadingId === p.id ? 'GERANDO...' : '✦ Gerar imagens'}}</button>
               <button class="reject" *ngIf="imageStates[p.id] && imageStates[p.id] !== 'empty'" (click)="openImages(p)">Ver imagens</button>
             </div>
-            <div class="actions" *ngIf="p.current_stage !== 'script' && p.current_stage !== 'completed'"><button class="approve" (click)="approve(p, true)">Aprovar etapa →</button><button class="reject" (click)="approve(p, false)">Solicitar ajuste</button></div>
+            <div class="actions" *ngIf="p.current_stage !== 'script' && p.current_stage !== 'images' && p.current_stage !== 'completed'"><button class="approve" (click)="approve(p, true)">Aprovar etapa →</button><button class="reject" (click)="approve(p, false)">Solicitar ajuste</button></div>
             <div class="done" *ngIf="p.current_stage === 'completed'">✓ Etapas aprovadas — montagem será habilitada na próxima versão.</div>
           </div>
         </article>
@@ -111,7 +111,7 @@ import { AuthService } from './auth.service';
             </div>
           </article>
         </div>
-        <div class="actions image-stage-actions" *ngIf="selectedImages.length && selectedImages.every(isImageApproved)">
+        <div class="actions image-stage-actions" *ngIf="allImagesApproved()">
           <button class="approve" (click)="approveImagesStage()">Aprovar todas as imagens e avançar →</button>
         </div>
       </section>
@@ -337,6 +337,7 @@ export class AppComponent implements OnInit {
   }
   closeImages() { this.selectedImagesProject = null; this.selectedImages = []; }
   isImageApproved(image: ProjectImage) { return image.status === 'approved'; }
+  allImagesApproved() { return this.selectedImages.length > 0 && this.selectedImages.every(image => image.status === 'approved'); }
   async reviewImage(image: ProjectImage, approved: boolean) {
     if (!this.selectedImagesProject) return;
     try {
