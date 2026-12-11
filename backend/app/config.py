@@ -9,6 +9,10 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.8-flash"
     gemini_fallback_model: str = "gemini-3.5-flash-lite"
+    gemini_image_model: str = "gemini-3.1-flash-lite-image"
+    supabase_service_role_key: str = ""
+    supabase_storage_bucket: str = "project-assets"
+    image_generation_enabled: bool = False
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
