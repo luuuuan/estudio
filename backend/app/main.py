@@ -320,6 +320,49 @@ async def run_image_generation(project_id: str):
         await run_one_image(project_id, image_id)
 
 
+@app.post("/api/projects/{project_id}/images/test", status_code=202)
+def test_project_image_generation(
+    project_id: str,
+    background_tasks: BackgroundTasks,
+    user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Gera somente a primeira cena para validar provedor e armazenamento."""
+    project = get_owned_project(project_id, user, db)
+    if project.current_stage != "images":
+        raise HTTPException(status_code=409, detail="Aprove o roteiro antes de testar a geração de imagens.")
+    if not settings.image_generation_enabled:
+        raise HTTPException(status_code=503, detail="Habilite IMAGE_GENERATION_ENABLED no Render.")
+    if not settings.supabase_service_role_key:
+        raise HTTPException(status_code=503, detail="O armazenamento seguro ainda não está configurado.")
+    artifact = db.query(models.ProjectScript).filter(models.ProjectScript.project_id == project.id).first()
+    if not artifact or artifact.status != "approved":
+        raise HTTPException(status_code=409, detail="O roteiro precisa estar aprovado.")
+    scenes = json.loads(artifact.scenes_json or "[]")
+    if not scenes:
+        raise HTTPException(status_code=409, detail="O roteiro não possui cenas.")
+    first_scene = scenes[0]
+    scene_number = int(first_scene.get("number", 1))
+    image = (
+        db.query(models.ProjectImage)
+        .filter(models.ProjectImage.project_id == project.id, models.ProjectImage.scene_number == scene_number)
+        .first()
+    )
+    if image and image.status == "generating":
+        raise HTTPException(status_code=409, detail="A geração desta cena já está em andamento.")
+    if image and image.status in {"pending_review", "approved"} and image.storage_path:
+        return {"status": image.status, "message": "A primeira cena já possui uma imagem salva.", "scene_number": scene_number}
+    if not image:
+        image = models.ProjectImage(project_id=project.id, scene_number=scene_number)
+        db.add(image)
+    image.status = "generating"
+    image.prompt = str(first_scene.get("visual_description", ""))[:4000]
+    image.error_message = ""
+    db.commit()
+    background_tasks.add_task(run_one_image, project.id, image.id)
+    return {"status": "generating", "message": "Teste iniciado para uma única imagem.", "scene_number": scene_number}
+
+
 @app.get("/api/projects/{project_id}/images")
 async def get_project_images(project_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     project = get_owned_project(project_id, user, db)
